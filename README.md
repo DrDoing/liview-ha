@@ -2,7 +2,7 @@
 
 Home-Assistant-App: holt Bilder von einer Reolink-Kamera (gedacht für die Duo 3V PoE) und macht daraus Zeitraffer, Kamerafahrten und Tagesbilder.
 
-Stand **0.13.0**: Bilder in festen Abständen holen und in einer Galerie anzeigen, Videos und Bilder mit Herz und Sternen bewerten. Dazu kommen automatische 4K-Zeitraffer von Sonnenaufgang und Sonnenuntergang, um Vollmond auch von Mondaufgang und Monduntergang, Sternspuren aus klaren Nächten, frei konfigurierbare Motive (Zeitraffer eines Ausschnitts, Tagesbild, Kamerafahrt über das schönste Bild) und eine Datei-Schnittstelle für andere Apps, z. B. [tvsender-ha](https://github.com/DrDoing/tvsender-ha) für Fernsehkanäle. Änderungen stehen in [liview-ha/CHANGELOG.md](liview-ha/CHANGELOG.md).
+Stand **0.14.0**: Bilder in festen Abständen holen und in einer Galerie anzeigen, Videos und Bilder mit Herz und Sternen bewerten, Rohbilder aufräumen und dabei die schönsten behalten. Dazu kommen automatische 4K-Zeitraffer von Sonnenaufgang und Sonnenuntergang, um Vollmond auch von Mondaufgang und Monduntergang, Sternspuren aus klaren Nächten, frei konfigurierbare Motive (Zeitraffer eines Ausschnitts, Tagesbild, Kamerafahrt über das schönste Bild) und eine Datei-Schnittstelle für andere Apps, z. B. [tvsender-ha](https://github.com/DrDoing/tvsender-ha) für Fernsehkanäle. Änderungen stehen in [liview-ha/CHANGELOG.md](liview-ha/CHANGELOG.md).
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -50,6 +50,8 @@ Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Be
 | `night_interval_seconds` | Abstand der Nachtbilder bei bewölktem Himmel |
 | `night_clear_interval_seconds` | Abstand der Nachtbilder bei klarem Himmel |
 | `night_min_stars` | ab so vielen Sternen gilt der Himmel als klar |
+| `aufraeumen` | `probe` (Standard): nur auflisten, was gelöscht würde; `an`: Rohbilder wirklich löschen; `aus` |
+| `aufraeumen_tage` | Rohbilder bleiben mindestens so viele Tage (Standard 14, mindestens 7) |
 
 ## Mond
 
@@ -59,7 +61,7 @@ Die Lage im Bild hängt an `camera_azimuth`. Die Mondscheibe ist im Panorama nur
 
 ## Sternwache und Sternspuren
 
-Nachts zwischen Abend- und Morgendämmerung (Sonne unter −6°) nimmt liview alle 5 min ein Bild (Serie `nacht`) und zählt darin die Sterne. Ab `night_min_stars` (15) gilt der Himmel als klar, dann nimmt liview alle 30 s ein Bild. Geeicht ist die Grenze an der Duo 3V: klar bei Vollmond 38 Sterne, bewölkt 2–6. Die Zahl steht als Sensor `sensor.liview_sterne` in HA, mit dem Attribut `klar`. Damit lassen sich auch Automationen bauen.
+Nachts zwischen Abend- und Morgendämmerung (Sonne unter −6°) nimmt liview alle 5 min ein Bild (Serie `nacht`) und zählt darin die Sterne. Ab `night_min_stars` (15) gilt der Himmel als klar, dann nimmt liview alle 30 s ein Bild. Dazu muss der Himmel auch dunkel und gleichmäßig sein (Helligkeit höchstens 25, Struktur höchstens 8): Wolken im Mondlicht und die Dämmerung ergeben sonst Hunderte scheinbare Sterne. Die Zahl steht als Sensor `sensor.liview_sterne` in HA, mit den Attributen `klar`, `himmel_helligkeit` und `himmel_struktur`. Damit lassen sich auch Automationen bauen.
 
 Nach der Morgendämmerung entstehen aus einer klaren Nacht (mindestens 20 klare Bilder) die Sternspuren:
 
@@ -67,6 +69,25 @@ Nach der Morgendämmerung entstehen aus einer klaren Nacht (mindestens 20 klare 
 - Video `<Datum>_sternspuren.mp4`: Ausschnitt nach Norden, die Spuren wachsen über die Nacht
 
 Ein Stern zählt nur, wenn er im Bild davor in der Nähe schon da war. So bleibt das Rauschen draußen. Das Datum ist der Abend, an dem die Nacht begann. Die Rechnung dauert etwa 1 s je Bild, bei einer ganz klaren Nacht also rund 25 min.
+
+## Aufräumen
+
+Rohbilder belegen 4–5 GB am Tag. liview behält je Tag nur die schönsten dauerhaft und löscht den Rest nach `aufraeumen_tage` Tagen. Videos und Sternspuren-Bilder sind keine Rohbilder und bleiben immer.
+
+**Auswahl:** Für jeden Tag am Mittag des Folgetags, dann sind Nacht und Monduntergang vorbei. Fehlende Tage holt liview beim Start nach. Behalten werden:
+
+| Grund | Regel |
+|---|---|
+| Morgenrot, Abendrot | rötestes Bild der Sonnenserie, wenn mindestens 0,3 % des Himmels kräftig rot, orange oder rosa sind (Sättigung ab 0,30) oder 4 % zart (ab 0,15); Himmel bis zum Grat, gelernt aus klaren Mittagsbildern |
+| Mond | erstes Bild nach dem Mondaufgang bzw. letztes vor dem Untergang, auf dem der Mond als heller runder Fleck zu sehen ist, der sich bewegt (Lampen bleiben stehen); meist nur abends im Dunkeln |
+| Sternenhimmel | Bild mit den meisten Sternen der Nacht, ab 30 Sternen bei dunklem, gleichmäßigem Himmel |
+| Bestes des Tages | die 3 Farbbilder mit der höchsten Regelbewertung, mindestens 2 h auseinander |
+| Tagesbild | das Tagesbild jedes Tagesbild-Motivs, sonst bricht dessen Video |
+| bewertet | jedes Bild mit Herz oder Sternen, auch nachträglich |
+
+Geeicht sind die Schwellen im November 2026 an der Duo 3V: über 16 Tage blieben je Tag etwa 4–8 Bilder. Der Reiter **„Ausgewählt“** zeigt je Tag die behaltenen Bilder mit Grund und den gemessenen Werten; „Auswahl neu berechnen“ rechnet den oben gewählten Tag neu.
+
+**Löschen:** täglich um 03:30 alle Rohbilder, die älter als `aufraeumen_tage` sind, eine fertige Auswahl haben und weder ausgewählt noch bewertet sind. Mit `aufraeumen: probe` (Standard) schreibt liview nur auf, was gelöscht würde: im Protokoll, im Reiter „Ausgewählt“ und als `aufraeumen/probelauf-<Datum>.json`. Erst `aufraeumen: an` löscht wirklich, Datei, Vorschaubild und Eintrag in `liview.db`; danach steht der Bericht in `aufraeumen/loeschlauf-<Datum>.json`. Die Vorschau am PC löscht nie.
 
 ## Motive
 
@@ -106,7 +127,7 @@ Andere Apps (z. B. `tvsender-ha`) lesen nur aus `/media/liview` und brauchen daf
 | `hintergrund.jpg` | Hintergrundbild für den Live-Kanal von tvsender-ha, in der Galerie unter „Status“ hochladbar |
 | `videos/*.mp4` | 3840×2160, H.264 High L5.1, TV-Bereich, BT.709, GOP 2 s, höchstens 25 Mbit/s, kein Ton |
 
-Pfade in `index.json` sind relativ zu `/media/liview`. Nur Videos mit gleicher `format`-Kennung lassen sich ohne Umwandlung aneinanderhängen. `*.part*`-Dateien sind unfertig. `liview.db` und `bewertung.db` gehören nicht zur Schnittstelle, ebenso wenig `optionen.json` (Optionen ohne Kamera-Passwort, für die Vorschau am PC) und `logs/liview.log`: Das ist eine Kopie des Protokolls, 5 Dateien zu je 2 MB, rotierend. Rohbilder unter `frames/` werden derzeit nicht gelöscht.
+Pfade in `index.json` sind relativ zu `/media/liview`. Nur Videos mit gleicher `format`-Kennung lassen sich ohne Umwandlung aneinanderhängen. `*.part*`-Dateien sind unfertig. `liview.db` und `bewertung.db` gehören nicht zur Schnittstelle, ebenso wenig `optionen.json` (Optionen ohne Kamera-Passwort, für die Vorschau am PC) und `logs/liview.log`: Das ist eine Kopie des Protokolls, 5 Dateien zu je 2 MB, rotierend. Rohbilder unter `frames/` räumt liview auf, siehe unten.
 
 ## Lokal entwickeln (Windows)
 

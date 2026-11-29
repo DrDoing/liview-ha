@@ -56,6 +56,24 @@ CREATE TABLE IF NOT EXISTS bewertung (
 );
 """
 RATING_KINDS = ("video", "bild")
+
+# Aufraeumen (aufraeumen.py): Bilder, die dauerhaft bleiben, mit Grund; dazu je Tag, wann ausgewaehlt wurde.
+# Liegt in bewertung.db, weil die Vorschau liview.db jede Minute ersetzt.
+KEEP_SCHEMA = """
+CREATE TABLE IF NOT EXISTS behalten (
+    frame_id INTEGER NOT NULL,
+    tag TEXT NOT NULL,
+    grund TEXT NOT NULL,
+    wert REAL,
+    PRIMARY KEY (frame_id, grund)
+);
+CREATE INDEX IF NOT EXISTS behalten_tag ON behalten(tag);
+CREATE TABLE IF NOT EXISTS auswahl_tage (
+    tag TEXT PRIMARY KEY,
+    ausgewaehlt TEXT NOT NULL,
+    info TEXT
+);
+"""
 NO_RATING = {"sterne": 0, "favorit": False}
 
 
@@ -114,7 +132,7 @@ class Store:
         self.rating_lock = threading.Lock()
         self.rating_db = sqlite3.connect(root / "bewertung.db", check_same_thread=False)
         self.rating_db.row_factory = sqlite3.Row
-        self.rating_db.executescript(RATING_SCHEMA)
+        self.rating_db.executescript(RATING_SCHEMA + KEEP_SCHEMA)
 
     def sync(self) -> None:
         """Vorschau: Datenbank der Quelle als konsistente Kopie uebernehmen; die Quelle bleibt unberuehrt."""
@@ -275,6 +293,58 @@ class Store:
             params.append(min_stars)
         with self.rating_lock:
             return [row[0] for row in self.rating_db.execute(query, params)]
+
+    # --- Aufraeumen: ausgewaehlte Bilder je Tag ------------------------------
+
+    def set_selection(self, day: str, items: list[tuple[int, str, float | None]], info: dict) -> None:
+        """Auswahl eines Tages ersetzen: (frame_id, grund, wert) je behaltenem Bild."""
+        with self.rating_lock, self.rating_db:
+            self.rating_db.execute("DELETE FROM behalten WHERE tag = ?", (day,))
+            self.rating_db.executemany("INSERT OR REPLACE INTO behalten (frame_id, tag, grund, wert) VALUES (?, ?, ?, ?)",
+                                       [(frame_id, day, reason, value) for frame_id, reason, value in items])
+            self.rating_db.execute(
+                "INSERT OR REPLACE INTO auswahl_tage (tag, ausgewaehlt, info) VALUES (?, ?, ?)",
+                (day, datetime.now().astimezone().isoformat(timespec="seconds"), json.dumps(info, ensure_ascii=False)))
+
+    def selection(self, day: str) -> list[dict]:
+        with self.rating_lock:
+            rows = self.rating_db.execute("SELECT frame_id, grund, wert FROM behalten WHERE tag = ? ORDER BY frame_id",
+                                          (day,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def selected_days(self) -> dict[str, dict]:
+        """Tage mit fertiger Auswahl: Zeitpunkt, Info und Zahl der behaltenen Bilder."""
+        with self.rating_lock:
+            rows = self.rating_db.execute(
+                "SELECT a.tag, a.ausgewaehlt, a.info, (SELECT COUNT(DISTINCT frame_id) FROM behalten b"
+                " WHERE b.tag = a.tag) AS n FROM auswahl_tage a ORDER BY a.tag DESC").fetchall()
+        return {row["tag"]: {"ausgewaehlt": row["ausgewaehlt"], "info": json.loads(row["info"] or "{}"),
+                             "anzahl": row["n"]} for row in rows}
+
+    def kept_ids(self) -> set[int]:
+        """Alle Bilder, die bleiben: ausgewaehlt oder bewertet (Herz oder Sterne)."""
+        with self.rating_lock:
+            kept = {row[0] for row in self.rating_db.execute("SELECT frame_id FROM behalten")}
+            kept |= {int(row[0]) for row in self.rating_db.execute(
+                "SELECT schluessel FROM bewertung WHERE art = 'bild'")}
+        return kept
+
+    def delete_frames(self, frames: list[Frame]) -> int:
+        """Bilder endgueltig loeschen: Datei, Vorschaubild, Zeile im Index. Nie in der Vorschau."""
+        if self.source:
+            raise RuntimeError("Vorschau: es wird nichts geloescht")
+        freed = 0
+        for frame in frames:
+            path = self.root / frame.path
+            try:
+                freed += path.stat().st_size
+                path.unlink()
+            except FileNotFoundError:
+                pass
+            (self.thumbs_dir / frame.path).unlink(missing_ok=True)
+        with self.lock, self.db:
+            self.db.executemany("DELETE FROM frames WHERE id = ?", [(frame.id,) for frame in frames])
+        return freed
 
     def video_path(self, day: str, series: str) -> Path:
         return self.videos_dir / f"{day}_{series}.mp4"

@@ -109,6 +109,7 @@
   <button class="tab" role="tab" data-tab="uebersicht">Übersicht</button>
   <button class="tab" role="tab" data-tab="videos">Videos</button>
   <button class="tab" role="tab" data-tab="bilder">Bilder</button>
+  <button class="tab" role="tab" data-tab="ausgewaehlt">Ausgewählt</button>
   <label>Tag <select id="day"></select></label>
 </nav>
 <div id="error" class="error"></div>
@@ -171,6 +172,17 @@
   <div class="grid" id="grid"></div>
 </section>
 
+<!-- Aufraeumen: Bilder, die dauerhaft bleiben, je Tag mit Grund -->
+<section id="tab-ausgewaehlt" hidden>
+  <div class="bar">
+    <strong id="selTitle"></strong>
+    <button id="selRedo" title="Auswahl für den oben gewählten Tag neu berechnen">Auswahl neu berechnen</button>
+    <button id="probeRun" title="Nur auflisten, was das Aufräumen jetzt löschen würde">Probelauf jetzt</button>
+  </div>
+  <div class="card muted" id="cleanupInfo" style="margin-bottom:12px"></div>
+  <div class="grid" id="selGrid"></div>
+</section>
+
 <dialog id="player">
   <div class="bar"><strong id="playerTitle"></strong>
     <button id="playerClose" style="margin-left:auto">Schließen</button></div>
@@ -200,7 +212,7 @@ const INFO_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="
   <line x1="12" y1="11" x2="12" y2="17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
   <circle cx="12" cy="7.5" r="1.3" fill="currentColor"/></svg>`;
 const escapeHtml = (text) => String(text).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const TABS = ["uebersicht", "videos", "bilder"];
+const TABS = ["uebersicht", "videos", "bilder", "ausgewaehlt"];
 // Bilder seitenweise: jedes Vorschaubild kostet auf HAOS einen JPEG-Durchlauf.
 const PAGE = 48;
 
@@ -408,8 +420,8 @@ function showRating(art, key, r) {
   document.querySelectorAll(`.rating[data-art="${art}"]`).forEach(box => {
     if (box.dataset.key === String(key)) box.outerHTML = ratingHtml(art, key, r, box.classList.contains("big"));
   });
-  const frame = art === "bild" && currentFrames.find(f => String(f.id) === String(key));
-  if (frame) Object.assign(frame, r);
+  const frames = art === "bild" ? [...new Set([...currentFrames, ...pageFrames, ...selFrames])] : [];
+  for (const frame of frames.filter(f => String(f.id) === String(key))) Object.assign(frame, r);
 }
 
 async function saveRating(art, key, r, before) {
@@ -477,7 +489,8 @@ async function loadSeries() {
 }
 
 let shownKey = "";
-let currentFrames = [];       // Bilder der sichtbaren Seite, fuer die Einzelansicht
+let currentFrames = [];       // Bilder, durch die die Einzelansicht blaettert
+let pageFrames = [];          // Bilder der sichtbaren Seite im Reiter Bilder
 let viewerIndex = -1;
 
 const ratingFilterActive = () => $("bFav").checked || Number($("bStars").value) > 0;
@@ -492,7 +505,7 @@ async function loadFrames() {
   const day = $("day").value;
   const series = $("series").value;
   $("renderNow").style.display = series ? "" : "none";
-  if (!day) { $("grid").innerHTML = ""; shownKey = ""; currentFrames = []; return; }
+  if (!day) { $("grid").innerHTML = ""; shownKey = ""; pageFrames = []; return; }
   const seriesParam = series ? `&series=${encodeURIComponent(series)}` : "";
   const filtered = ratingFilterActive();
   // Mit Filter zaehlt der Server; sonst reichen die Zahlen aus der Tages- und Serienliste.
@@ -508,7 +521,7 @@ async function loadFrames() {
   const key = day + series + ratingQuery() + ":" + frames.map(f => `${f.id}${f.sterne}${f.favorit}`).join(",");
   if (key === shownKey) return;
   shownKey = key;
-  currentFrames = frames;
+  pageFrames = frames;
   $("grid").innerHTML = frames.map((f, i) =>
     `<div class="tile"><img loading="lazy" src="thumb/${f.id}" alt="" data-index="${i}" title="Einzelansicht">` +
     ratingHtml("bild", f.id, f) + `<span>${frameLabel(f)}</span></div>`
@@ -533,11 +546,90 @@ function showFrame(index) {
   $("viewerNext").disabled = index === currentFrames.length - 1;
 }
 
-$("grid").addEventListener("click", (event) => {
+function openViewer(event) {
   const img = event.target.closest("img[data-index]");
   if (!img) return;
   showFrame(Number(img.dataset.index));
   $("viewer").showModal();
+}
+$("grid").addEventListener("click", (event) => { currentFrames = pageFrames; openViewer(event); });
+$("selGrid").addEventListener("click", (event) => { currentFrames = selFrames; openViewer(event); });
+
+// --- Ausgewaehlt: was beim Aufraeumen dauerhaft bleibt -------------------------------
+
+const REASONS = { morgenrot: "Morgenrot", abendrot: "Abendrot", mond: "Mond", sterne: "Sternenhimmel",
+                  bestes: "Bestes des Tages", tagesbild: "Tagesbild" };
+const MODES = { aus: "aus", probe: "Probelauf (es wird nichts gelöscht)", an: "an (löscht)" };
+const comma = (value, digits = 1) => Number(value).toFixed(digits).replace(".", ",");
+let selFrames = [];
+let shownSel = "";
+
+function reasonText(r) {
+  if (r.wert == null) return REASONS[r.grund] || r.grund;
+  if (r.grund === "morgenrot" || r.grund === "abendrot") return `${REASONS[r.grund]} ${comma(r.wert)} %`;
+  if (r.grund === "sterne") return `${REASONS[r.grund]}, ${Math.round(r.wert)} Sterne`;
+  if (r.grund === "bestes") return `${REASONS[r.grund]} (${comma(r.wert, 0)})`;
+  return REASONS[r.grund] || r.grund;
+}
+
+function measuredText(info) {
+  if (!info) return "";
+  const parts = [];
+  for (const key of ["morgenrot", "abendrot"]) {
+    const m = info[key];
+    if (m) parts.push(`${REASONS[key]}: rot ${comma(m.rot, 2)} %, zart ${comma(m.zart)} % (${m.zeit})`);
+  }
+  if (info.sterne) parts.push(`Sterne: ${info.sterne.anzahl} (${info.sterne.zeit})`);
+  if (info.mond) parts.push(`Mond: ${info.mond.map(m => `${m.art} ${m.zeit}`).join(", ")}`);
+  return parts.length ? "Gemessen: " + parts.join(" · ") : "";
+}
+
+async function loadSelection() {
+  const day = $("day").value;
+  if (!day) return;
+  const [data, report] = await Promise.all([getJson(`api/ausgewaehlt/${day}`), getJson("api/aufraeumen")]);
+  const s = report.stand;
+  const last = report.letzter_bericht;
+  $("selTitle").textContent = data.auswahl
+    ? `Ausgewählt am ${shortDay(day)}: ${data.bilder.length} Bilder`
+    : `${shortDay(day)}: noch keine Auswahl (folgt am Mittag des Folgetags)`;
+  $("cleanupInfo").innerHTML = [
+    `Aufräumen: ${MODES[s.modus] || s.modus}, Rohbilder bleiben mindestens ${s.tage} Tage, ausgewählte und bewertete immer.`,
+    s.auswahl_laeuft ? `Auswahl läuft gerade für ${shortDay(s.auswahl_laeuft)}, noch ${s.auswahl_offen} Tage.` : "",
+    last ? `${last.geloescht ? "Gelöscht" : "Probelauf"} vom ${last.zeit.slice(8, 10)}.${last.zeit.slice(5, 7)}. ${clockTime(last.zeit)}: ` +
+      `${last.bilder} Bilder (${comma(last.bytes / 1e9)} GB) aus ${Object.keys(last.tage).length} Tagen ` +
+      `${last.geloescht ? "gelöscht" : "würden gelöscht"}.` : "Noch kein Lauf.",
+    escapeHtml(measuredText(data.auswahl && data.auswahl.info)),
+    s.fehler ? `<span class="error">${escapeHtml(s.fehler)}</span>` : "",
+  ].filter(Boolean).join("<br>");
+  const key = day + JSON.stringify(data.bilder.map(f => [f.id, f.sterne, f.favorit, f.gruende]));
+  if (key === shownSel) return;
+  shownSel = key;
+  selFrames = data.bilder;
+  $("selGrid").innerHTML = selFrames.length ? selFrames.map((f, i) =>
+    `<div class="tile"><img loading="lazy" src="thumb/${f.id}" alt="" data-index="${i}" title="Einzelansicht">` +
+    ratingHtml("bild", f.id, f) +
+    `<span><strong>${escapeHtml(f.gruende.map(reasonText).join(" · "))}</strong><br>${frameLabel(f)}</span></div>`
+  ).join("") : `<span class="muted">Keine Bilder ausgewählt.</span>`;
+}
+
+$("selRedo").addEventListener("click", async () => {
+  try {
+    await getJson(`api/ausgewaehlt/${$("day").value}`, { method: "POST" });
+    $("selTitle").textContent = "rechnet …";
+    setTimeout(() => loadSelection().catch(() => {}), 15000);
+  } catch (err) {
+    $("error").textContent = `Fehler: ${err.message}`;
+  }
+});
+$("probeRun").addEventListener("click", async () => {
+  try {
+    await getJson("api/aufraeumen/probelauf", { method: "POST" });
+    $("cleanupInfo").textContent = "Probelauf läuft …";
+    setTimeout(() => loadSelection().catch(() => {}), 10000);
+  } catch (err) {
+    $("error").textContent = `Fehler: ${err.message}`;
+  }
 });
 $("viewerPrev").addEventListener("click", () => showFrame(viewerIndex - 1));
 $("viewerNext").addEventListener("click", () => showFrame(viewerIndex + 1));
@@ -655,6 +747,7 @@ async function refresh() {
   if (tab === "uebersicht") loadGroups().catch(() => {});
   if (tab === "videos") loadVideos().catch(() => {});
   if (tab === "bilder") await loadSeries().then(loadFrames).catch(() => {});
+  if (tab === "ausgewaehlt") loadSelection().catch(err => $("error").textContent = err.message);
 }
 showTab();
 setInterval(refresh, 30000);

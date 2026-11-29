@@ -24,6 +24,9 @@ SKY_BOX = (0.04, 0.0, 0.95, 0.36)
 STAR_CONTRAST = 24
 # Sternspuren: Ein Stern zaehlt nur, wenn er im Bild davor in der Naehe schon da war (Rauschen nicht).
 CONFIRM_PIXELS = 5
+# Klarer Himmel: so dunkel (Median 0..255) und so gleichmaessig (Streuung) muss er sein, siehe measure.
+MAX_SKY_BRIGHTNESS = 25
+MAX_SKY_STRUCTURE = 8
 
 
 def _half_gray(path: Path) -> Image.Image:
@@ -40,14 +43,30 @@ def _star_mask(gray: Image.Image) -> tuple[np.ndarray, np.ndarray]:
     return values, values - np.asarray(background, dtype=np.int16) > STAR_CONTRAST
 
 
-def count(path: Path) -> int:
-    """Anzahl der Sterne im Himmelsbereich eines Nachtbilds."""
+def measure(path: Path) -> tuple[int, float, float]:
+    """Sterne, Himmelshelligkeit (Median) und Wolkenstruktur im Himmelsbereich eines Nachtbilds.
+
+    Struktur ist die Streuung der grob geglaetteten Helligkeit. Geeicht im November 2026:
+    klare Naechte 0,4-9, Wolken im Mondlicht und Daemmerung 14-58. In Wolken und in der
+    Daemmerung findet die reine Zaehlung sonst hunderte "Sterne".
+    """
     gray = _half_gray(path)
     w, h = gray.size
     sky = gray.crop((int(SKY_BOX[0] * w), int(SKY_BOX[1] * h), int(SKY_BOX[2] * w), int(SKY_BOX[3] * h)))
     values, mask = _star_mask(sky)
     peaks = values >= np.asarray(Image.fromarray(values.astype(np.uint8)).filter(ImageFilter.MaxFilter(5)))
-    return int((mask & peaks).sum())
+    background = np.asarray(sky.filter(ImageFilter.BoxBlur(16)), dtype=np.float32)
+    return int((mask & peaks).sum()), float(np.median(background)), float(background.std())
+
+
+def is_clear(stars: int, brightness: float, structure: float, min_stars: int) -> bool:
+    """Klarer Sternenhimmel: genug Sterne bei dunklem, gleichmaessigem Himmel."""
+    return stars >= min_stars and brightness <= MAX_SKY_BRIGHTNESS and structure <= MAX_SKY_STRUCTURE
+
+
+def count(path: Path) -> int:
+    """Anzahl der Sterne im Himmelsbereich eines Nachtbilds."""
+    return measure(path)[0]
 
 
 def trails(paths: list[Path], image_target: Path, video_target: Path | None, fps: int, center_fraction: float,

@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from PIL import Image
 from pydantic import BaseModel, Field
 
-from . import config, ha, motive, render, stars, sun
+from . import aufraeumen, config, ha, motive, render, stars, sun
 from .camera import ReolinkCamera
 from .publish import Publisher
 from .store import NO_RATING, Frame, Store, storage_report
@@ -162,6 +162,12 @@ class Liview:
         self.last_capture = 0.0  # clock.monotonic() der letzten gelungenen Aufnahme
         self.observer = None
         self.scheduler = BackgroundScheduler(timezone=sun.local_zone())
+        self.cleanup = aufraeumen.Cleanup(self.store, opts, lambda: self.observer, self.daily_pictures, self.preview)
+
+    def daily_pictures(self, day: str) -> list[Frame]:
+        """Tagesbilder aller Tagesbild-Motive an diesem Tag; das Aufraeumen behaelt sie."""
+        found = (self.daily_frame(day, item) for item in self.motive.values() if item.typ == "tagesbild")
+        return [frame for frame in found if frame]
 
     # --- Aufnahme -------------------------------------------------------
 
@@ -213,13 +219,15 @@ class Liview:
     def watch_sky(self, frame: Frame, taken_at: datetime) -> None:
         """Sterne im Nachtbild zaehlen: Daran haengen Aufnahmeabstand, Sensor und Sternspuren."""
         try:
-            count = stars.count(self.store.file(frame))
+            count, brightness, structure = stars.measure(self.store.file(frame))
         except Exception as exc:  # noqa: BLE001 - die Aufnahme selbst ist gelungen
             log.warning("Sterne in %s nicht zaehlbar: %s", frame.path, exc)
             return
-        clear = count >= self.opts.night_min_stars
+        # Wolken im Mondlicht und Daemmerung zaehlen sonst als hunderte Sterne.
+        clear = stars.is_clear(count, brightness, structure, self.opts.night_min_stars)
         if clear != self.sky["klar"] or self.sky["sterne"] is None:
-            log.info("Himmel %s: %d Sterne, Nachtaufnahme alle %d s", "klar" if clear else "nicht klar", count,
+            log.info("Himmel %s: %d Sterne, Helligkeit %.0f, Struktur %.1f, Nachtaufnahme alle %d s",
+                     "klar" if clear else "nicht klar", count, brightness, structure,
                      self.opts.night_clear_interval_seconds if clear else self.opts.night_interval_seconds)
         self.sky = {"sterne": count, "klar": clear, "zeit": taken_at}
         if clear:
@@ -230,6 +238,7 @@ class Liview:
                 ha.set_state(SKY_SENSOR, count, {
                     "friendly_name": "liview Sterne", "icon": "mdi:weather-night", "unit_of_measurement": "Sterne",
                     "state_class": "measurement", "klar": clear, "bild": frame.path,
+                    "himmel_helligkeit": round(brightness), "himmel_struktur": round(structure, 1),
                     "zeit": taken_at.isoformat(timespec="seconds")})
             except Exception as exc:  # noqa: BLE001
                 log.debug("Sensor %s nicht gesetzt: %s", SKY_SENSOR, exc)
@@ -588,18 +597,19 @@ class Liview:
     def daily_frames(self, day: str, item: motive.Motiv) -> list[Frame]:
         """Je Tag das Farbbild, das dem Zeitpunkt von am naechsten liegt, fuer die letzten tage Tage."""
         days = sorted(entry for entry, _ in self.store.days() if entry <= day)[-item.tage:]
-        chosen = []
-        for entry in days:
-            when = motive.resolve(item.von, date.fromisoformat(entry), self.observer)
-            frames = [frame for frame in self.store.day_frames(entry) if frame.saturation >= MIN_SATURATION]
-            if when is None or not frames:
-                continue
-            best = min(frames, key=lambda frame: abs(taken(frame) - when))
-            if abs(taken(best) - when) <= DAILY_TOLERANCE:
-                chosen.append(best)
-            else:
-                log.info("Tagesbild %s: am %s kein Farbbild um %s", item.name, entry, when.strftime("%H:%M"))
-        return chosen
+        return [frame for frame in (self.daily_frame(entry, item) for entry in days) if frame]
+
+    def daily_frame(self, day: str, item: motive.Motiv) -> Frame | None:
+        """Das Tagesbild eines Tages; das Aufraeumen behaelt genau dieses Bild."""
+        when = motive.resolve(item.von, date.fromisoformat(day), self.observer)
+        frames = [frame for frame in self.store.day_frames(day) if frame.saturation >= MIN_SATURATION]
+        if when is None or not frames:
+            return None
+        best = min(frames, key=lambda frame: abs(taken(frame) - when))
+        if abs(taken(best) - when) <= DAILY_TOLERANCE:
+            return best
+        log.info("Tagesbild %s: am %s kein Farbbild um %s", item.name, day, when.strftime("%H:%M"))
+        return None
 
     # --- Rendergruppen fuer die Galerie -----------------------------------
 
@@ -845,6 +855,15 @@ class Liview:
             log.info("Nachtaufnahme alle %d s, bei klarem Himmel (ab %d Sternen) alle %d s",
                      opts.night_interval_seconds, opts.night_min_stars, opts.night_clear_interval_seconds)
         self.scheduler.add_job(self.plan_day, "cron", hour=0, minute=5, id="plan")
+        # Aufraeumen: Auswahl fuer gestern am Mittag, Lauf nachts; beim Start fehlende Tage nachholen.
+        self.scheduler.add_job(self.cleanup.run_pending, "cron", hour=12, minute=5, id="auswahl",
+                               max_instances=1, coalesce=True)
+        if opts.aufraeumen != "aus":
+            self.scheduler.add_job(self.cleanup.run_cleanup, "cron", hour=3, minute=30, id="aufraeumen",
+                                   max_instances=1, coalesce=True)
+        threading.Thread(target=self.cleanup.run_pending, daemon=True, name="auswahl").start()
+        log.info("Aufraeumen: %s, Rohbilder bleiben mindestens %d Tage%s", opts.aufraeumen, opts.aufraeumen_tage,
+                 " (Vorschau: hoechstens Probelauf)" if self.preview else "")
         self.publisher.refresh()
         log.info("Schnittstelle: %s und %s, Videoformat %s", self.publisher.index_path,
                  self.publisher.latest_path, self.publisher.current_format)
@@ -923,6 +942,7 @@ def create_app(liview: Liview) -> FastAPI:
             "motive": liview.motif_plan,
             "render": liview.render_state,
             "storage": storage_report(liview.opts.storage_path),
+            "aufraeumen": liview.cleanup.state,
             "vorschau": None if not liview.preview else {
                 "quelle": str(liview.store.source),
                 "stand": liview.store.synced_at and liview.store.synced_at.isoformat(timespec="seconds")},
@@ -961,6 +981,51 @@ def create_app(liview: Liview) -> FastAPI:
     @app.get("/api/days/{day}/count")
     def count_of_day(day: str, series: str | None = None, favorit: bool = False, sterne: int = 0):
         return {"count": liview.store.count_of_day(day, series, rated_frames(favorit, sterne))}
+
+    @app.get("/api/ausgewaehlt")
+    def selected_days():
+        """Tage mit fertiger Auswahl: Zahl der behaltenen Bilder und Messwerte."""
+        return [{"tag": day, **entry} for day, entry in liview.store.selected_days().items()]
+
+    @app.get("/api/ausgewaehlt/{day}")
+    def selected_frames(day: str):
+        rows = liview.store.selection(day)
+        reasons: dict[int, list] = {}
+        for row in rows:
+            reasons.setdefault(row["frame_id"], []).append({"grund": row["grund"], "wert": row["wert"]})
+        frames = [frame for frame in (liview.store.get(frame_id) for frame_id in reasons) if frame]
+        ratings = liview.store.ratings("bild", [frame.id for frame in frames])
+        info = liview.store.selected_days().get(day)
+        return {"tag": day, "auswahl": info, "bilder": [
+            {**frame.__dict__, **ratings.get(str(frame.id), NO_RATING), "gruende": reasons[frame.id]}
+            for frame in sorted(frames, key=lambda f: f.id)]}
+
+    @app.post("/api/ausgewaehlt/{day}", status_code=202)
+    def reselect(day: str):
+        """Auswahl eines Tages neu berechnen, z.B. nach einer Aenderung der Schwellen."""
+        try:
+            date.fromisoformat(day)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Tag ungueltig") from exc
+        threading.Thread(target=lambda: _quiet(liview.cleanup.select_day, day), daemon=True).start()
+        return {"started": day}
+
+    @app.get("/api/aufraeumen")
+    def cleanup_report():
+        return {"stand": liview.cleanup.state, "letzter_bericht": liview.cleanup.last_report()}
+
+    @app.post("/api/aufraeumen/probelauf", status_code=202)
+    def cleanup_probe():
+        """Probelauf jetzt: listet nur auf, auch wenn aufraeumen auf "an" steht."""
+        def probe():
+            saved = liview.cleanup.opts
+            liview.cleanup.opts = dataclasses.replace(saved, aufraeumen="probe")
+            try:
+                liview.cleanup.run_cleanup()
+            finally:
+                liview.cleanup.opts = saved
+        threading.Thread(target=lambda: _quiet(probe), daemon=True).start()
+        return {"started": True}
 
     @app.put("/api/bewertung/{art}/{schluessel}")
     def set_rating(art: str, schluessel: str, request: RatingRequest):

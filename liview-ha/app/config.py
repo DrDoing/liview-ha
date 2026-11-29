@@ -68,6 +68,9 @@ class Options:
     night_interval_seconds: int = 300        # Abstand bei bewoelktem Himmel
     night_clear_interval_seconds: int = 30   # Abstand bei klarem Himmel
     night_min_stars: int = 15                # ab so vielen Sternen gilt der Himmel als klar
+    # Aufraeumen der Rohbilder, siehe aufraeumen.py: aus | probe (nur auflisten) | an (loeschen)
+    aufraeumen: str = "probe"
+    aufraeumen_tage: int = 14                # Rohbilder bleiben mindestens so viele Tage
 
     @property
     def in_home_assistant(self) -> bool:
@@ -118,4 +121,6 @@ def load(path: Path = OPTIONS_PATH) -> Options:
         night_interval_seconds=int(raw.get("night_interval_seconds", 300)),
         night_clear_interval_seconds=int(raw.get("night_clear_interval_seconds", 30)),
         night_min_stars=int(raw.get("night_min_stars", 15)),
+        aufraeumen=str(raw.get("aufraeumen", "probe")).strip().lower(),
+        aufraeumen_tage=max(7, int(raw.get("aufraeumen_tage", 14))),
     )

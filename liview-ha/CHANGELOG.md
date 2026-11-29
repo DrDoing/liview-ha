@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0 – Aufräumen: die schönsten Bilder behalten
+
+- Je Tag wählt liview am Mittag des Folgetags die Bilder aus, die dauerhaft bleiben: Morgenrot und Abendrot (rötestes Bild, wenn der Himmel deutlich rot ist), Mond am Horizont, Sternenhimmel der Nacht, die 3 besten Farbbilder und das Tagesbild jedes Tagesbild-Motivs. Bewertete Bilder bleiben ohnehin. Fehlende Tage holt liview beim Start nach.
+- Neuer Reiter „Ausgewählt“: je Tag die behaltenen Bilder mit Grund und Messwerten, Einzelansicht und Bewertung wie unter „Bilder“, Knöpfe „Auswahl neu berechnen“ und „Probelauf jetzt“.
+- Löschlauf täglich um 03:30 für Rohbilder, die älter als `aufraeumen_tage` (Standard 14) sind. Neue Option `aufraeumen`: `probe` (Standard) listet nur auf, was gelöscht würde; erst `an` löscht. Bericht unter `aufraeumen/`.
+- Sternwache: Der Himmel gilt nur noch als klar, wenn er auch dunkel und gleichmäßig ist. Wolken im Mondlicht und die Dämmerung schalteten bisher fälschlich auf 30-s-Aufnahmen. Der Sensor `sensor.liview_sterne` hat dazu die Attribute `himmel_helligkeit` und `himmel_struktur`.
+- Videoformat unverändert (v1)
+
 ## 0.13.0 – liview-ha: neues öffentliches Repository, ohne Live-Strom
 
 - Neuer Name **liview-ha**, neues öffentliches Repository `DrDoing/liview-ha`. Es lässt sich in HA ohne Zugriffstoken hinzufügen. Die Ablage `/media/liview` bleibt gleich, Bilder, Videos und Bewertungen der bisherigen App „liview“ werden weiter genutzt. Wie der Umzug geht, steht in der README.
