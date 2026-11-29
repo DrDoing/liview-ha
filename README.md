@@ -2,7 +2,7 @@
 
 Home-Assistant-App: holt Bilder von einer Reolink-Kamera (gedacht für die Duo 3V PoE) und macht daraus Zeitraffer, Kamerafahrten und Tagesbilder.
 
-Stand **0.15.1**: Bilder in festen Abständen holen und in einer Galerie anzeigen, Videos und Bilder mit Herz und Sternen bewerten, Rohbilder aufräumen und dabei die schönsten behalten, Videos wahlweise auf der Grafikeinheit kodieren. Dazu kommen automatische 4K-Zeitraffer von Sonnenaufgang und Sonnenuntergang, um Vollmond auch von Mondaufgang und Monduntergang, Sternspuren aus klaren Nächten, frei konfigurierbare Motive (Zeitraffer eines Ausschnitts, Tagesbild, Kamerafahrt über das schönste Bild) und eine Datei-Schnittstelle für andere Apps, z. B. [tvsender-ha](https://github.com/DrDoing/tvsender-ha) für Fernsehkanäle. Änderungen stehen in [liview-ha/CHANGELOG.md](liview-ha/CHANGELOG.md).
+Stand **0.15.2**: Bilder in festen Abständen holen und in einer Galerie anzeigen, Videos und Bilder mit Herz und Sternen bewerten, Rohbilder aufräumen und dabei die schönsten behalten, Videos wahlweise auf der Grafikeinheit kodieren. Dazu kommen automatische 4K-Zeitraffer von Sonnenaufgang und Sonnenuntergang, um Vollmond auch von Mondaufgang und Monduntergang, Sternspuren aus klaren Nächten, frei konfigurierbare Motive (Zeitraffer eines Ausschnitts, Tagesbild, Kamerafahrt über das schönste Bild) und eine Datei-Schnittstelle für andere Apps, z. B. [tvsender-ha](https://github.com/DrDoing/tvsender-ha) für Fernsehkanäle. Änderungen stehen in [liview-ha/CHANGELOG.md](liview-ha/CHANGELOG.md).
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -53,6 +53,7 @@ Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Be
 | `aufraeumen` | `probe` (Standard): nur auflisten, was gelöscht würde; `an`: Rohbilder wirklich löschen; `aus` |
 | `aufraeumen_tage` | Rohbilder bleiben mindestens so viele Tage (Standard 14, mindestens 7) |
 | `encoder` | `cpu` (Standard, libx264) oder `vaapi` (Grafikeinheit), siehe „Videos auf der Grafikeinheit“ |
+| `vaapi_bitrate` | Zielbitrate der Grafikeinheit in Mbit/s (Standard 12, 2–25) |
 
 ## Mond
 
@@ -73,7 +74,7 @@ Ein Stern zählt nur, wenn er im Bild davor in der Nähe schon da war. So bleibt
 
 ## Videos auf der Grafikeinheit
 
-Mit `encoder: vaapi` kodiert liview die Videos auf der Grafikeinheit (VAAPI, `h264_vaapi` über `/dev/dri/renderD128`) statt mit libx264 auf der CPU. Das Format bleibt gleich: H.264 High 5.1, 3840×2160, feste GOP von 2 s, TV-Bereich, BT.709, höchstens 25 Mbit/s. Die Grafikeinheit arbeitet mit fester Zielbitrate (20 Mbit/s) statt mit gleichbleibender Qualität wie libx264 (CRF 20). Beim Start prüft liview mit einer Sekunde Testbild, ob die Grafikeinheit kodiert; klappt das nicht, rechnet es mit der CPU und schreibt den Grund ins Protokoll.
+Mit `encoder: vaapi` kodiert liview die Videos auf der Grafikeinheit (VAAPI, `h264_vaapi` über `/dev/dri/renderD128`) statt mit libx264 auf der CPU. Das Format bleibt gleich: H.264 High 5.1, 3840×2160, feste GOP von 2 s, TV-Bereich, BT.709, höchstens 25 Mbit/s. Die Grafikeinheit arbeitet mit einer Zielbitrate (`vaapi_bitrate`, Standard 12 Mbit/s) statt mit gleichbleibender Qualität wie libx264 (CRF 20). Gemessen am 29.11.2026 mit derselben 10-s-Kamerafahrt: libx264 72 s CPU-Zeit und 6,8 Mbit/s, Grafikeinheit 21 s CPU-Zeit bei 20 Mbit/s Ziel und kaum unterscheidbarem Bild (PSNR 43,6 dB zwischen beiden). Die Rechenzeit war gleich, weil das Erzeugen der Bilder den Takt vorgibt. Beim Start prüft liview mit einer Sekunde Testbild, ob die Grafikeinheit kodiert; klappt das nicht, rechnet es mit der CPU und schreibt den Grund ins Protokoll.
 
 **Encoder-Probe** (Statuskarte unter „Übersicht“): rechnet dieselbe 10-s-Kamerafahrt über das letzte Farbbild mit CPU und Grafikeinheit und zeigt Rechenzeit, CPU-Zeit von ffmpeg, Größe und Bitrate, dazu je ein Standbild und das Video zum Vergleich. Am PC (Vorschau) gibt es keine Grafikeinheit, dort rechnet nur die CPU.
 

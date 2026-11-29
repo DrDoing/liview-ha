@@ -559,12 +559,13 @@ $("selGrid").addEventListener("click", (event) => { currentFrames = selFrames; o
 // --- Kodierer: CPU oder Grafikeinheit, Encoder-Probe zum Vergleich ---------------------------
 
 const ENCODER_NAMES = { cpu: "CPU (libx264)", vaapi: "Grafikeinheit (VAAPI)" };
+const encoderName = (name, e) => ENCODER_NAMES[name] + (name === "vaapi" && e ? `, ${e.vaapi_mbit} Mbit/s Ziel` : "");
 let encTimer = null;
 
 function showEncoder(status) {
   const e = status.encoder, p = status.encoder_probe;
-  $("encInfo").textContent = `Videos mit ${ENCODER_NAMES[e.aktiv]}` +
-    (e.gewuenscht !== e.aktiv ? ` (gewünscht ${ENCODER_NAMES[e.gewuenscht]})` : "") +
+  $("encInfo").textContent = `Videos mit ${encoderName(e.aktiv, e)}` +
+    (e.gewuenscht !== e.aktiv ? ` (gewünscht ${encoderName(e.gewuenscht, e)})` : "") +
     ` · Grafikeinheit: ${e.grafikeinheit === "verfuegbar" ? "verfügbar" : "nicht verfügbar"}` +
     (p.laeuft ? " · Encoder-Probe rechnet …" : p.fehler ? ` · Probe: ${p.fehler}` : "");
   $("encInfo").title = e.grafikeinheit === "verfuegbar" ? "" : e.grafikeinheit;

@@ -117,14 +117,16 @@ _TAG_TV = "setsar=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:co
 # Beide liefern dasselbe Format (format_id): H.264 High 5.1, 4K, feste GOP, TV-Bereich, BT.709,
 # hoechstens MAX_BITRATE. Die Grafikeinheit braucht eine feste Zielbitrate statt CRF.
 VAAPI_DEVICE = "/dev/dri/renderD128"
-VAAPI_BITRATE = "20M"
+VAAPI_BITRATE = 12            # Mbit/s, Option vaapi_bitrate; geeicht 29.11.: 20M gab 3x die Groesse von libx264
 ENCODERS = ("cpu", "vaapi")
 _encoder = "cpu"
 
 
-def set_encoder(name: str) -> None:
-    global _encoder
+def set_encoder(name: str, vaapi_bitrate: int | None = None) -> None:
+    global _encoder, VAAPI_BITRATE
     _encoder = name if name in ENCODERS else "cpu"
+    if vaapi_bitrate:
+        VAAPI_BITRATE = max(2, min(25, int(vaapi_bitrate)))
 
 
 def active_encoder() -> str:
@@ -147,7 +149,7 @@ def _encoder_args(fps: int, encoder: str | None = None) -> list[str]:
             "-movflags", "+faststart"]
     if (encoder or _encoder) == "vaapi":
         # Jedes I-Bild ist ein IDR-Bild (idr_interval 0), also feste GOP wie bei libx264.
-        return ["-c:v", "h264_vaapi", "-rc_mode", "VBR", "-b:v", VAAPI_BITRATE,
+        return ["-c:v", "h264_vaapi", "-rc_mode", "VBR", "-b:v", f"{VAAPI_BITRATE}M",
                 "-maxrate", MAX_BITRATE, "-bufsize", BUFFER_SIZE, "-g", gop,
                 "-profile:v", "high", "-level", "5.1", *tags]
     return [

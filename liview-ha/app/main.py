@@ -169,10 +169,12 @@ class Liview:
 
     def choose_encoder(self) -> None:
         """Grafikeinheit kurz pruefen; encoder: vaapi nur, wenn sie wirklich kodiert, sonst CPU."""
+        render.set_encoder("cpu", self.opts.vaapi_bitrate)
         self.vaapi_error = render.check_vaapi()
         if self.opts.encoder == "vaapi" and not self.vaapi_error:
             render.set_encoder("vaapi")
-            log.info("Videos auf der Grafikeinheit (h264_vaapi, %s)", render.VAAPI_DEVICE)
+            log.info("Videos auf der Grafikeinheit (h264_vaapi, %s, %d Mbit/s)", render.VAAPI_DEVICE,
+                     render.VAAPI_BITRATE)
             return
         render.set_encoder("cpu")
         if self.opts.encoder == "vaapi":
@@ -998,6 +1000,7 @@ def create_app(liview: Liview) -> FastAPI:
             "storage": storage_report(liview.opts.storage_path),
             "aufraeumen": liview.cleanup.state,
             "encoder": {"gewuenscht": liview.opts.encoder, "aktiv": render.active_encoder(),
+                        "vaapi_mbit": render.VAAPI_BITRATE,
                         "grafikeinheit": liview.vaapi_error or "verfuegbar"},
             "encoder_probe": liview.encoder_state,
             "vorschau": None if not liview.preview else {

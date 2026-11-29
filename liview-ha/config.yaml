@@ -1,5 +1,5 @@
 name: liview-ha
-version: "0.15.1"
+version: "0.15.2"
 slug: liview_ha
 description: Zeitraffer, Kamerafahrten und Tagesbilder von einer Reolink-Kamera
 url: https://github.com/DrDoing/liview-ha
@@ -80,6 +80,7 @@ options:
   aufraeumen: probe
   aufraeumen_tage: 14
   encoder: cpu
+  vaapi_bitrate: 12
 schema:
   camera_host: str
   camera_protocol: list(http|https)
@@ -131,3 +132,4 @@ schema:
   aufraeumen: list(aus|probe|an)
   aufraeumen_tage: int(7,365)
   encoder: list(cpu|vaapi)
+  vaapi_bitrate: int(2,25)

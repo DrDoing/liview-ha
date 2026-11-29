@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.2 – Zielbitrate der Grafikeinheit einstellbar
+
+- Neue Option `vaapi_bitrate` (Mbit/s, Standard 12, höchstens 25): Zielbitrate, wenn die Grafikeinheit kodiert. Bisher fest 20 Mbit/s; die Encoder-Probe auf HAOS zeigte dabei gleiche Bildqualität wie libx264 bei knapp dreifacher Dateigröße (19,7 statt 6,8 Mbit/s für dieselbe Kamerafahrt).
+- Statuskarte und Protokoll nennen die Zielbitrate.
+- Videoformat unverändert (v1)
+
 ## 0.15.1 – Kodierer je Video
 
 - `index.json` und `videos/<name>.json` nennen je Video den Kodierer: `encoder` ist `cpu` (libx264) oder `vaapi` (Grafikeinheit), bei älteren Videos `null`. Damit kann tvsender-ha beim Wechsel des Kodierers eine neue Runde beginnen.

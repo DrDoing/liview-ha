@@ -71,6 +71,7 @@ class Options:
     aufraeumen_tage: int = 14                # Rohbilder bleiben mindestens so viele Tage
     # Kodierer der Videos: cpu (libx264) oder vaapi (Grafikeinheit, siehe render.py)
     encoder: str = "cpu"
+    vaapi_bitrate: int = 12                  # Zielbitrate der Grafikeinheit in Mbit/s (hoechstens 25)
 
     @property
     def in_home_assistant(self) -> bool:
@@ -123,4 +124,5 @@ def load(path: Path = OPTIONS_PATH) -> Options:
         aufraeumen=str(raw.get("aufraeumen", "probe")).strip().lower(),
         aufraeumen_tage=max(7, int(raw.get("aufraeumen_tage", 14))),
         encoder=str(raw.get("encoder", "cpu")).strip().lower(),
+        vaapi_bitrate=max(2, min(25, int(raw.get("vaapi_bitrate", 12)))),
     )
