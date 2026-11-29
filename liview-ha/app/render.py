@@ -113,15 +113,64 @@ _TO_TV = [
 _TAG_TV = "setsar=1,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
 
 
-def _encoder_args(fps: int) -> list[str]:
+# --- Kodierer: CPU (libx264) oder Grafikeinheit (VAAPI, h264_vaapi) -----------------------
+# Beide liefern dasselbe Format (format_id): H.264 High 5.1, 4K, feste GOP, TV-Bereich, BT.709,
+# hoechstens MAX_BITRATE. Die Grafikeinheit braucht eine feste Zielbitrate statt CRF.
+VAAPI_DEVICE = "/dev/dri/renderD128"
+VAAPI_BITRATE = "20M"
+ENCODERS = ("cpu", "vaapi")
+_encoder = "cpu"
+
+
+def set_encoder(name: str) -> None:
+    global _encoder
+    _encoder = name if name in ENCODERS else "cpu"
+
+
+def active_encoder() -> str:
+    return _encoder
+
+
+def _device_args(encoder: str | None = None) -> list[str]:
+    """Globale Optionen vor dem Eingang: das Geraet der Grafikeinheit."""
+    return ["-vaapi_device", VAAPI_DEVICE] if (encoder or _encoder) == "vaapi" else []
+
+
+def _upload(filters: list[str], encoder: str | None = None) -> list[str]:
+    """Am Ende der Filterkette die Bilder in den Speicher der Grafikeinheit laden."""
+    return [*filters, "format=nv12", "hwupload"] if (encoder or _encoder) == "vaapi" else filters
+
+
+def _encoder_args(fps: int, encoder: str | None = None) -> list[str]:
+    gop = str(GOP_SECONDS * fps)
+    tags = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-movflags", "+faststart"]
+    if (encoder or _encoder) == "vaapi":
+        # Jedes I-Bild ist ein IDR-Bild (idr_interval 0), also feste GOP wie bei libx264.
+        return ["-c:v", "h264_vaapi", "-rc_mode", "VBR", "-b:v", VAAPI_BITRATE,
+                "-maxrate", MAX_BITRATE, "-bufsize", BUFFER_SIZE, "-g", gop,
+                "-profile:v", "high", "-level", "5.1", *tags]
     return [
         "-c:v", "libx264", "-preset", "medium", "-crf", "20",
         "-maxrate", MAX_BITRATE, "-bufsize", BUFFER_SIZE,
-        "-g", str(GOP_SECONDS * fps), "-keyint_min", str(GOP_SECONDS * fps), "-sc_threshold", "0",
-        "-profile:v", "high", "-level", "5.1",
-        "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-        "-movflags", "+faststart",
+        "-g", gop, "-keyint_min", gop, "-sc_threshold", "0",
+        "-profile:v", "high", "-level", "5.1", *tags,
     ]
+
+
+def check_vaapi() -> str | None:
+    """Kurzer Probelauf auf der Grafikeinheit; None wenn sie kodiert, sonst der Fehler."""
+    command = [ffmpeg_binary(), "-hide_banner", "-loglevel", "error", *_device_args("vaapi"),
+               "-f", "lavfi", "-i", f"testsrc2=size={OUTPUT_SIZE[0]}x{OUTPUT_SIZE[1]}:rate=30", "-t", "1",
+               "-vf", ",".join(_upload(["format=yuv420p"], "vaapi")), *_encoder_args(30, "vaapi")[:-2],
+               "-f", "null", "-"]
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return str(exc)
+    if result.returncode != 0:
+        return result.stderr.decode(errors="replace").strip()[-300:] or f"ffmpeg Fehler {result.returncode}"
+    return None
 
 
 def _result(frames: int, crop: list, seconds: float, target: Path, fps: int) -> dict:
@@ -144,9 +193,9 @@ def _encode_sequence(paths: list[Path], target: Path, input_rate: str, filters: 
         part = target.with_name(target.stem + ".part.mp4")
         target.parent.mkdir(parents=True, exist_ok=True)
         command = [
-            ffmpeg_binary(), "-y", "-hide_banner", "-loglevel", "error",
+            ffmpeg_binary(), "-y", "-hide_banner", "-loglevel", "error", *_device_args(),
             "-framerate", input_rate, "-i", str(Path(temp) / "%06d.jpg"),
-            "-vf", ",".join(filters), "-r", str(fps), *_encoder_args(fps), str(part),
+            "-vf", ",".join(_upload(filters)), "-r", str(fps), *_encoder_args(fps), str(part),
         ]
         result = subprocess.run(command, capture_output=True, check=False)
         if result.returncode != 0:
@@ -233,7 +282,7 @@ def _ease(t: float) -> float:
 
 
 def pan(path: Path, target: Path, fps: int, start: tuple[int, int, int, int], end: tuple[int, int, int, int],
-        seconds: float, work_dir: Path) -> dict:
+        seconds: float, work_dir: Path, encoder: str | None = None) -> dict:
     """Kamerafahrt ueber ein Einzelbild vom Rechteck start zum Rechteck end.
 
     Die Bilder entstehen hier mit Subpixel-Genauigkeit (PIL resize mit box) und
@@ -264,10 +313,10 @@ def pan(path: Path, target: Path, fps: int, start: tuple[int, int, int, int], en
     target.parent.mkdir(parents=True, exist_ok=True)
     filters = ["scale=in_range=pc:out_range=tv:out_color_matrix=bt709", "format=yuv420p", _TAG_TV]
     command = [
-        ffmpeg_binary(), "-y", "-hide_banner", "-loglevel", "error",
+        ffmpeg_binary(), "-y", "-hide_banner", "-loglevel", "error", *_device_args(encoder),
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUTPUT_SIZE[0]}x{OUTPUT_SIZE[1]}",
         "-framerate", str(fps), "-i", "-",
-        "-vf", ",".join(filters), *_encoder_args(fps), str(part),
+        "-vf", ",".join(_upload(filters, encoder)), *_encoder_args(fps, encoder), str(part),
     ]
     with tempfile.TemporaryFile(dir=work_dir) as errors:
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=errors)

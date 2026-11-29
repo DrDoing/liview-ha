@@ -142,9 +142,9 @@ def _start_video(target: Path, crop: tuple[int, int, int, int], fps: int, work_d
     part = target.with_name(target.stem + ".part.mp4")
     _, _, w, h = crop
     command = [
-        render.ffmpeg_binary(), "-y", "-hide_banner", "-loglevel", "error",
+        render.ffmpeg_binary(), "-y", "-hide_banner", "-loglevel", "error", *render._device_args(),
         "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{w}x{h}", "-framerate", str(fps), "-i", "-",
-        "-vf", ",".join([*render._TO_TV, render._TAG_TV]), *render._encoder_args(fps), str(part),
+        "-vf", ",".join(render._upload([*render._TO_TV, render._TAG_TV])), *render._encoder_args(fps), str(part),
     ]
     errors = tempfile.TemporaryFile(dir=work_dir)
     try:

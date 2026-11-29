@@ -69,6 +69,8 @@ class Options:
     # Aufraeumen der Rohbilder, siehe aufraeumen.py: aus | probe (nur auflisten) | an (loeschen)
     aufraeumen: str = "probe"
     aufraeumen_tage: int = 14                # Rohbilder bleiben mindestens so viele Tage
+    # Kodierer der Videos: cpu (libx264) oder vaapi (Grafikeinheit, siehe render.py)
+    encoder: str = "cpu"
 
     @property
     def in_home_assistant(self) -> bool:
@@ -120,4 +122,5 @@ def load(path: Path = OPTIONS_PATH) -> Options:
         night_min_stars=int(raw.get("night_min_stars", 15)),
         aufraeumen=str(raw.get("aufraeumen", "probe")).strip().lower(),
         aufraeumen_tage=max(7, int(raw.get("aufraeumen_tage", 14))),
+        encoder=str(raw.get("encoder", "cpu")).strip().lower(),
     )

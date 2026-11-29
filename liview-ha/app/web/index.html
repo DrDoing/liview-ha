@@ -123,6 +123,11 @@
     <div id="windows" class="muted"></div>
     <div id="render" class="muted"></div>
     <table id="storage"></table>
+    <div class="bar" style="margin:12px 0 4px">
+      <span id="encInfo" class="muted"></span>
+      <button id="encProbe" title="Dieselbe 10-s-Kamerafahrt mit CPU und Grafikeinheit rechnen">Encoder-Probe</button>
+    </div>
+    <table id="encTable"></table>
   </div>
 </section>
 
@@ -270,6 +275,7 @@ async function loadStatus() {
   $("error").textContent = [status.last_error, r.error].filter(Boolean).map(e => `Fehler: ${e}`).join(" · ");
   $("storage").innerHTML = "<tr><th>Speicher</th><th>Gerät</th><th>gesamt</th><th>frei</th></tr>" +
     status.storage.map(s => `<tr><td>${s.path}</td><td>${s.device}</td><td>${s.total_gb} GB</td><td>${s.free_gb} GB</td></tr>`).join("");
+  showEncoder(status);
 }
 
 let shownGroups = "";
@@ -549,6 +555,48 @@ function openViewer(event) {
 }
 $("grid").addEventListener("click", (event) => { currentFrames = pageFrames; openViewer(event); });
 $("selGrid").addEventListener("click", (event) => { currentFrames = selFrames; openViewer(event); });
+
+// --- Kodierer: CPU oder Grafikeinheit, Encoder-Probe zum Vergleich ---------------------------
+
+const ENCODER_NAMES = { cpu: "CPU (libx264)", vaapi: "Grafikeinheit (VAAPI)" };
+let encTimer = null;
+
+function showEncoder(status) {
+  const e = status.encoder, p = status.encoder_probe;
+  $("encInfo").textContent = `Videos mit ${ENCODER_NAMES[e.aktiv]}` +
+    (e.gewuenscht !== e.aktiv ? ` (gewünscht ${ENCODER_NAMES[e.gewuenscht]})` : "") +
+    ` · Grafikeinheit: ${e.grafikeinheit === "verfuegbar" ? "verfügbar" : "nicht verfügbar"}` +
+    (p.laeuft ? " · Encoder-Probe rechnet …" : p.fehler ? ` · Probe: ${p.fehler}` : "");
+  $("encInfo").title = e.grafikeinheit === "verfuegbar" ? "" : e.grafikeinheit;
+  $("encProbe").disabled = p.laeuft || !!status.render.running;
+  const rows = p.ergebnisse || [];
+  $("encTable").innerHTML = rows.length ? "<tr><th>Kodierer</th><th>Rechenzeit</th><th>CPU ffmpeg</th><th>Größe</th><th>Bitrate</th><th></th></tr>" +
+    rows.map(r => r.fehler
+      ? `<tr><td>${ENCODER_NAMES[r.encoder]}</td><td colspan="5" class="muted" title="${escapeHtml(r.fehler)}">nicht möglich: ${escapeHtml(r.fehler.slice(0, 80))}</td></tr>`
+      : r.rechenzeit_s == null ? `<tr><td>${ENCODER_NAMES[r.encoder]}</td><td colspan="5" class="muted">rechnet …</td></tr>`
+      : `<tr><td>${ENCODER_NAMES[r.encoder]}</td><td>${comma(r.rechenzeit_s)} s</td><td>${r.cpu_s ? comma(r.cpu_s) + " s" : "–"}</td>` +
+        `<td>${comma(r.bytes / 1e6)} MB</td><td>${comma(r.mbit_s)} Mbit/s</td>` +
+        `<td><a href="encoder-probe/${r.encoder}.jpg?t=${p.fertig}" target="_blank">Standbild</a> · ` +
+        `<a href="#" data-probe="${r.encoder}">Video</a></td></tr>`).join("") : "";
+  if (!p.laeuft) { clearInterval(encTimer); encTimer = null; }
+}
+
+$("encProbe").addEventListener("click", async () => {
+  try {
+    await getJson("api/encoder-probe", { method: "POST" });
+  } catch (err) {
+    $("error").textContent = `Fehler: ${err.message}`;
+  }
+  await loadStatus().catch(() => {});
+  clearInterval(encTimer);
+  encTimer = setInterval(() => loadStatus().catch(() => {}), 3000);
+});
+$("encTable").addEventListener("click", (event) => {
+  const link = event.target.closest("[data-probe]");
+  if (!link) return;
+  event.preventDefault();
+  play(`Encoder-Probe ${ENCODER_NAMES[link.dataset.probe]}`, `encoder-probe/${link.dataset.probe}.mp4?t=${Date.now()}`);
+});
 
 // --- Ausgewaehlt: was beim Aufraeumen dauerhaft bleibt -------------------------------
 

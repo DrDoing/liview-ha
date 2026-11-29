@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0 – Videos auf der Grafikeinheit
+
+- Neue Option `encoder`: `cpu` (Standard, libx264 wie bisher) oder `vaapi`. Mit `vaapi` kodiert liview Zeitraffer, Tagesbild, Schwenk und Sternspuren auf der Grafikeinheit (`h264_vaapi`). Format unverändert: H.264 High 5.1, 4K, GOP 2 s, TV-Bereich, BT.709, höchstens 25 Mbit/s; die Grafikeinheit nutzt 20 Mbit/s als Ziel.
+- Beim Start prüft liview die Grafikeinheit mit einem kurzen Testbild. Kodiert sie nicht, rechnet liview mit der CPU weiter und nennt den Grund im Protokoll und in der Statuskarte.
+- Knopf „Encoder-Probe“ in der Statuskarte: dieselbe 10-s-Kamerafahrt mit CPU und Grafikeinheit, mit Rechenzeit, CPU-Zeit, Größe, Bitrate, Standbild und Video zum Vergleich.
+- Die App bekommt Zugriff auf die Grafikeinheit (`video: true`), das Image enthält die VAAPI-Treiber (`mesa-va-drivers`, `vainfo`).
+- Videoformat unverändert (v1)
+
 ## 0.14.1 – ohne Hintergrund-Upload
 
 - Der Hintergrund-Upload in der Galerie entfällt. tvsender-ha (ab 0.8.0) übernimmt `/media/liview/hintergrund.jpg` nur beim ersten Start in sein Thema „Standard“ und verwaltet Hintergründe danach selbst auf seiner Themen-Seite. Die vorhandene Datei bleibt liegen.

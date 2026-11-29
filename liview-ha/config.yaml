@@ -1,5 +1,5 @@
 name: liview-ha
-version: "0.14.1"
+version: "0.15.0"
 slug: liview_ha
 description: Zeitraffer, Kamerafahrten und Tagesbilder von einer Reolink-Kamera
 url: https://github.com/DrDoing/liview-ha
@@ -13,6 +13,8 @@ ingress_port: 8099
 panel_icon: mdi:timelapse
 panel_title: liview-ha
 homeassistant_api: true
+# Grafikeinheit (/dev/dri) fuer encoder: vaapi
+video: true
 map:
   - type: media
     read_only: false
@@ -77,6 +79,7 @@ options:
   night_min_stars: 15
   aufraeumen: probe
   aufraeumen_tage: 14
+  encoder: cpu
 schema:
   camera_host: str
   camera_protocol: list(http|https)
@@ -127,3 +130,4 @@ schema:
   night_min_stars: int(1,1000)
   aufraeumen: list(aus|probe|an)
   aufraeumen_tage: int(7,365)
+  encoder: list(cpu|vaapi)

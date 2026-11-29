@@ -66,6 +66,8 @@ NIGHT_LINK_FACTOR = 3
 NIGHT_MIN_CLEAR = 20
 # Der Sensor in HA fuer die Sternwache.
 SKY_SENSOR = "sensor.liview_sterne"
+# Encoder-Probe: so lang ist die Kamerafahrt, die mit CPU und Grafikeinheit gerechnet wird.
+ENCODER_PROBE_SECONDS = 10
 
 
 def taken(frame: Frame) -> datetime:
@@ -162,6 +164,75 @@ class Liview:
         self.observer = None
         self.scheduler = BackgroundScheduler(timezone=sun.local_zone())
         self.cleanup = aufraeumen.Cleanup(self.store, opts, lambda: self.observer, self.daily_pictures, self.preview)
+        self.vaapi_error: str | None = "nicht geprueft"
+        self.encoder_state: dict = {"laeuft": False, "fertig": None, "fehler": None, "ergebnisse": []}
+
+    def choose_encoder(self) -> None:
+        """Grafikeinheit kurz pruefen; encoder: vaapi nur, wenn sie wirklich kodiert, sonst CPU."""
+        self.vaapi_error = render.check_vaapi()
+        if self.opts.encoder == "vaapi" and not self.vaapi_error:
+            render.set_encoder("vaapi")
+            log.info("Videos auf der Grafikeinheit (h264_vaapi, %s)", render.VAAPI_DEVICE)
+            return
+        render.set_encoder("cpu")
+        if self.opts.encoder == "vaapi":
+            log.warning("Grafikeinheit nicht nutzbar, Videos mit der CPU: %s", self.vaapi_error)
+        else:
+            log.info("Videos mit der CPU (libx264); Grafikeinheit %s", "verfuegbar" if not self.vaapi_error
+                     else "nicht verfuegbar")
+
+    @property
+    def probe_dir(self) -> Path:
+        return self.store.work_dir / "encoder-probe"
+
+    def encoder_probe(self) -> None:
+        """Dieselbe 10-s-Kamerafahrt ueber das letzte Farbbild mit CPU und Grafikeinheit:
+        Rechenzeit, CPU-Zeit von ffmpeg, Groesse und je ein Standbild zum Vergleich."""
+        if not self.render_lock.acquire(blocking=False):
+            self.encoder_state["fehler"] = "es laeuft gerade ein Render-Auftrag"
+            return
+        try:
+            self.encoder_state.update(laeuft=True, fehler=None, ergebnisse=[])
+            frame = self.store.latest_color(MIN_SATURATION)
+            if not frame:
+                raise ValueError("noch kein Farbbild")
+            self.probe_dir.mkdir(parents=True, exist_ok=True)
+            half = frame.width // 2
+            start, end = (0, 0, half, frame.height), (frame.width - half, 0, half, frame.height)
+            for encoder in render.ENCODERS:
+                entry: dict = {"encoder": encoder}
+                self.encoder_state["ergebnisse"].append(entry)
+                if encoder == "vaapi" and self.vaapi_error:
+                    entry["fehler"] = self.vaapi_error
+                    continue
+                target = self.probe_dir / f"{encoder}.mp4"
+                before, started = os.times(), clock.monotonic()
+                try:
+                    render.pan(self.store.file(frame), target, self.opts.video_fps, start, end,
+                               ENCODER_PROBE_SECONDS, self.store.work_dir, encoder=encoder)
+                except Exception as exc:  # noqa: BLE001 - steht in der Tabelle
+                    entry["fehler"] = str(exc)[-300:]
+                    continue
+                after = os.times()
+                size = target.stat().st_size
+                entry.update(rechenzeit_s=round(clock.monotonic() - started, 1),
+                             cpu_s=round(after.children_user + after.children_system
+                                         - before.children_user - before.children_system, 1),
+                             bytes=size, mbit_s=round(size * 8 / ENCODER_PROBE_SECONDS / 1e6, 1))
+                subprocess.run([render.ffmpeg_binary(), "-y", "-hide_banner", "-loglevel", "error",
+                                "-ss", str(ENCODER_PROBE_SECONDS / 2), "-i", str(target), "-frames:v", "1",
+                                "-q:v", "2", str(self.probe_dir / f"{encoder}.jpg")], capture_output=True, check=False)
+            self.encoder_state["fertig"] = datetime.now().astimezone().isoformat(timespec="seconds")
+            log.info("Encoder-Probe: %s", "; ".join(
+                f"{e['encoder']} " + (f"Fehler {e['fehler'][:80]}" if "fehler" in e else
+                                      f"{e['rechenzeit_s']} s, CPU {e['cpu_s']} s, {e['mbit_s']} Mbit/s")
+                for e in self.encoder_state["ergebnisse"]))
+        except Exception as exc:  # noqa: BLE001
+            self.encoder_state["fehler"] = str(exc)
+            log.error("Encoder-Probe fehlgeschlagen: %s", exc)
+        finally:
+            self.encoder_state["laeuft"] = False
+            self.render_lock.release()
 
     def daily_pictures(self, day: str) -> list[Frame]:
         """Tagesbilder aller Tagesbild-Motive an diesem Tag; das Aufraeumen behaelt sie."""
@@ -846,6 +917,7 @@ class Liview:
         threading.Thread(target=self.cleanup.run_pending, daemon=True, name="auswahl").start()
         log.info("Aufraeumen: %s, Rohbilder bleiben mindestens %d Tage%s", opts.aufraeumen, opts.aufraeumen_tage,
                  " (Vorschau: hoechstens Probelauf)" if self.preview else "")
+        self.choose_encoder()
         self.publisher.refresh()
         log.info("Schnittstelle: %s und %s, Videoformat %s", self.publisher.index_path,
                  self.publisher.latest_path, self.publisher.current_format)
@@ -925,6 +997,9 @@ def create_app(liview: Liview) -> FastAPI:
             "render": liview.render_state,
             "storage": storage_report(liview.opts.storage_path),
             "aufraeumen": liview.cleanup.state,
+            "encoder": {"gewuenscht": liview.opts.encoder, "aktiv": render.active_encoder(),
+                        "grafikeinheit": liview.vaapi_error or "verfuegbar"},
+            "encoder_probe": liview.encoder_state,
             "vorschau": None if not liview.preview else {
                 "quelle": str(liview.store.source),
                 "stand": liview.store.synced_at and liview.store.synced_at.isoformat(timespec="seconds")},
@@ -991,6 +1066,23 @@ def create_app(liview: Liview) -> FastAPI:
             raise HTTPException(status_code=400, detail="Tag ungueltig") from exc
         threading.Thread(target=lambda: _quiet(liview.cleanup.select_day, day), daemon=True).start()
         return {"started": day}
+
+    @app.post("/api/encoder-probe", status_code=202)
+    def start_encoder_probe():
+        if liview.render_lock.locked():
+            raise HTTPException(status_code=409, detail="es laeuft gerade ein Render-Auftrag")
+        threading.Thread(target=liview.encoder_probe, daemon=True).start()
+        return {"started": True}
+
+    @app.get("/encoder-probe/{name}")
+    def encoder_probe_file(name: str):
+        if name not in {f"{e}.{ext}" for e in render.ENCODERS for ext in ("mp4", "jpg")}:
+            raise HTTPException(status_code=404)
+        path = liview.probe_dir / name
+        if not path.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(path, media_type="video/mp4" if name.endswith(".mp4") else "image/jpeg",
+                            headers={"Cache-Control": "no-cache"})
 
     @app.get("/api/aufraeumen")
     def cleanup_report():
