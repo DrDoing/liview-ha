@@ -1,5 +1,5 @@
 name: liview-ha
-version: "0.14.0"
+version: "0.14.1"
 slug: liview_ha
 description: Zeitraffer, Kamerafahrten und Tagesbilder von einer Reolink-Kamera
 url: https://github.com/DrDoing/liview-ha

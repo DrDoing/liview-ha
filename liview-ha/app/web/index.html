@@ -123,10 +123,6 @@
     <div id="windows" class="muted"></div>
     <div id="render" class="muted"></div>
     <table id="storage"></table>
-    <div class="bar" id="background" style="margin:12px 0 0">
-      <img id="bgThumb" alt="" style="height:72px;aspect-ratio:16/9;object-fit:cover;border-radius:4px;background:var(--line)">
-      <label id="bgUpload">Hintergrund für den Live-Kanal von tvsender-ha <input type="file" id="bgFile" accept="image/jpeg,image/png" style="width:auto"></label>
-    </div>
   </div>
 </section>
 
@@ -253,7 +249,6 @@ async function loadStatus() {
     ? ` · Vorschau aus ${status.vorschau.quelle}, Stand ${status.vorschau.stand ? clockTime(status.vorschau.stand) : "?"}, nur lesend`
     : "");
   $("capture").style.display = status.vorschau ? "none" : "";
-  $("bgUpload").style.display = status.vorschau ? "none" : "";
   const latest = status.latest;
   $("latest").textContent = latest
     ? `Letztes Bild: ${latest.taken_at.slice(0, 19).replace("T", " ")} · ${latest.width} × ${latest.height} · ${(latest.bytes / 1e6).toFixed(1)} MB · Intervall ${status.interval_seconds} s`
@@ -719,22 +714,6 @@ $("rgo").addEventListener("click", async () => {
 });
 fillPresets([]);
 
-function showBackground() {
-  $("bgThumb").src = `hintergrund?klein=1&t=${Date.now()}`;
-}
-$("bgThumb").addEventListener("error", () => $("bgThumb").removeAttribute("src"));
-$("bgFile").addEventListener("change", async () => {
-  const file = $("bgFile").files[0];
-  if (!file) return;
-  try {
-    await getJson("api/hintergrund", { method: "POST", headers: { "Content-Type": file.type }, body: file });
-    showBackground();
-  } catch (err) {
-    $("error").textContent = `Fehler: ${err.message}`;
-  }
-  $("bgFile").value = "";
-});
-showBackground();
 
 $("day").addEventListener("change", () => { offset = 0; refresh(); });
 $("series").addEventListener("change", () => { offset = 0; loadFrames().catch(() => {}); });

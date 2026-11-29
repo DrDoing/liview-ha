@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1 – ohne Hintergrund-Upload
+
+- Der Hintergrund-Upload in der Galerie entfällt. tvsender-ha (ab 0.8.0) übernimmt `/media/liview/hintergrund.jpg` nur beim ersten Start in sein Thema „Standard“ und verwaltet Hintergründe danach selbst auf seiner Themen-Seite. Die vorhandene Datei bleibt liegen.
+- Videoformat unverändert (v1)
+
 ## 0.14.0 – Aufräumen: die schönsten Bilder behalten
 
 - Je Tag wählt liview am Mittag des Folgetags die Bilder aus, die dauerhaft bleiben: Morgenrot und Abendrot (rötestes Bild, wenn der Himmel deutlich rot ist), Mond am Horizont, Sternenhimmel der Nacht, die 3 besten Farbbilder und das Tagesbild jedes Tagesbild-Motivs. Bewertete Bilder bleiben ohnehin. Fehlende Tage holt liview beim Start nach.

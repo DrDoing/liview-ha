@@ -1,7 +1,6 @@
 """Einstieg: Planer fuer Aufnahmen und Videos, Weboberflaeche fuer Ingress."""
 
 import dataclasses
-import io
 import json
 import logging
 import logging.handlers
@@ -792,23 +791,6 @@ class Liview:
         part.replace(target)
         return target
 
-    def background_thumb(self, path: Path) -> Path:
-        """Hintergrundbild verkleinert, zwischengespeichert bis zur naechsten Aenderung."""
-        target = self.store.thumbs_dir / "preview" / f"hintergrund-{int(path.stat().st_mtime)}.jpg"
-        if target.exists():
-            return target
-        target.parent.mkdir(parents=True, exist_ok=True)
-        for old in target.parent.glob("hintergrund-*.jpg"):
-            old.unlink(missing_ok=True)
-        with Image.open(path) as image:
-            image.draft("RGB", (640, 360))
-            image = image.convert("RGB")
-            image.thumbnail((640, 360))
-            part = target.with_suffix(".part")
-            image.save(part, "JPEG", quality=82)
-        part.replace(target)
-        return target
-
     def trails_preview(self) -> Path | None:
         """Ausschnitt nach Norden aus dem neuesten Sternspuren-Bild, wie im Video."""
         source = self.latest_trails()
@@ -1087,34 +1069,6 @@ def create_app(liview: Liview) -> FastAPI:
         thread.start()
         return {"started": f"{request.day} {item.name}"}
 
-    @app.post("/api/hintergrund")
-    async def upload_background(request: Request):
-        """Hintergrundbild fuer den Live-Kanal von tvsender-ha; der Rumpf ist die Bilddatei selbst."""
-        if liview.preview:
-            raise HTTPException(status_code=409, detail="Vorschau: hier wird nichts gespeichert")
-        data = await request.body()
-        try:
-            with Image.open(io.BytesIO(data)) as image:
-                image.verify()
-        except Exception as exc:  # noqa: BLE001 - jede Art kaputter Datei
-            raise HTTPException(status_code=400, detail="keine lesbare Bilddatei") from exc
-        target = liview.opts.hintergrund
-        target.parent.mkdir(parents=True, exist_ok=True)
-        part = target.with_name(target.name + ".part")
-        part.write_bytes(data)
-        part.replace(target)
-        log.info("Neues Hintergrundbild %s (%d Bytes)", target, len(data))
-        return {"pfad": str(target), "bytes": len(data)}
-
-    @app.get("/hintergrund")
-    def background_file(klein: bool = False):
-        path = liview.opts.hintergrund
-        if not path.is_file():
-            raise HTTPException(status_code=404)
-        if klein:  # fuer die Statuskarte; das Original hat mehrere MB
-            path = liview.background_thumb(path)
-        return FileResponse(path, headers={"Cache-Control": "no-cache"})
-
     @app.get("/api/videos")
     def videos():
         return liview.store.videos()
@@ -1188,9 +1142,7 @@ def main() -> None:
     source, options_path = preview_setup()
     opts = config.load(options_path)
     if source:
-        # Hintergrund liegt in der Ablage von HAOS und wird ueber die Freigabe gelesen.
-        opts = dataclasses.replace(opts, storage_path=Path(os.environ.get("LIVIEW_OUTPUT", "vorschau-media")),
-                                   hintergrund=source / "hintergrund.jpg")
+        opts = dataclasses.replace(opts, storage_path=Path(os.environ.get("LIVIEW_OUTPUT", "vorschau-media")))
     logging.basicConfig(level=opts.log_level.upper(), format=LOG_FORMAT)
     setup_file_log(opts)
     # httpx schreibt sonst jede Adresse samt Anmelde-Token ins Protokoll,

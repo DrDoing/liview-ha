@@ -54,8 +54,6 @@ class Options:
     log_level: str
     motive: tuple[Motiv, ...] = ()
     motive_problems: tuple[str, ...] = ()
-    # Hintergrundbild fuer den Live-Kanal von tvsender-ha; in der Galerie hochladbar, keine Option
-    hintergrund: Path = Path("/media/liview/hintergrund.jpg")
     # Mondauf- und -untergang, nur um Vollmond
     moon_enabled: bool = True
     moon_min_illumination: int = 90   # Prozent der Mondscheibe
@@ -110,7 +108,6 @@ def load(path: Path = OPTIONS_PATH) -> Options:
         log_level=raw.get("log_level", "info"),
         motive=motifs,
         motive_problems=tuple(problems),
-        hintergrund=storage / "hintergrund.jpg",
         moon_enabled=bool(raw.get("moon_enabled", True)),
         moon_min_illumination=int(raw.get("moon_min_illumination", 90)),
         moon_interval_seconds=int(raw.get("moon_interval_seconds", 10)),
