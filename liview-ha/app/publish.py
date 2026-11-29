@@ -48,6 +48,7 @@ class Publisher:
 
     def write_video_meta(self, video: Path, day: str, series: str, result: dict) -> None:
         meta = {key: result[key] for key in ("width", "height", "fps", "codec", "format", "frames", "crop")}
+        meta["encoder"] = result.get("encoder", "cpu")  # cpu (libx264) oder vaapi (Grafikeinheit)
         meta.update(serie=series, tag=day, dauer_s=result["seconds"])
         _write_atomic(video.with_suffix(".json"), json.dumps(meta, ensure_ascii=False, indent=2))
 
@@ -57,13 +58,13 @@ class Publisher:
         # favorit (Herz) und sterne (0-5) setzt man in der Galerie, unabhaengig voneinander.
         entry = {"name": video.name, "pfad": f"videos/{video.name}", "serie": series, "tag": day,
                  "dauer_s": None, "groesse": stat.st_size, "zeitpunkt": _iso(stat.st_mtime),
-                 "width": None, "height": None, "fps": None, "codec": None, "format": UNKNOWN_FORMAT,
+                 "width": None, "height": None, "fps": None, "codec": None, "format": UNKNOWN_FORMAT, "encoder": None,
                  "favorit": rating["favorit"], "sterne": rating["sterne"]}
         meta_path = video.with_suffix(".json")
         if meta_path.is_file():
             try:
                 meta = json.loads(meta_path.read_text(encoding="utf-8"))
-                for key in ("serie", "tag", "dauer_s", "width", "height", "fps", "codec", "format"):
+                for key in ("serie", "tag", "dauer_s", "width", "height", "fps", "codec", "format", "encoder"):
                     if key in meta:
                         entry[key] = meta[key]
             except (OSError, ValueError) as exc:

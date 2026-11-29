@@ -2,7 +2,7 @@
 
 Home-Assistant-App: holt Bilder von einer Reolink-Kamera (gedacht für die Duo 3V PoE) und macht daraus Zeitraffer, Kamerafahrten und Tagesbilder.
 
-Stand **0.15.0**: Bilder in festen Abständen holen und in einer Galerie anzeigen, Videos und Bilder mit Herz und Sternen bewerten, Rohbilder aufräumen und dabei die schönsten behalten, Videos wahlweise auf der Grafikeinheit kodieren. Dazu kommen automatische 4K-Zeitraffer von Sonnenaufgang und Sonnenuntergang, um Vollmond auch von Mondaufgang und Monduntergang, Sternspuren aus klaren Nächten, frei konfigurierbare Motive (Zeitraffer eines Ausschnitts, Tagesbild, Kamerafahrt über das schönste Bild) und eine Datei-Schnittstelle für andere Apps, z. B. [tvsender-ha](https://github.com/DrDoing/tvsender-ha) für Fernsehkanäle. Änderungen stehen in [liview-ha/CHANGELOG.md](liview-ha/CHANGELOG.md).
+Stand **0.15.1**: Bilder in festen Abständen holen und in einer Galerie anzeigen, Videos und Bilder mit Herz und Sternen bewerten, Rohbilder aufräumen und dabei die schönsten behalten, Videos wahlweise auf der Grafikeinheit kodieren. Dazu kommen automatische 4K-Zeitraffer von Sonnenaufgang und Sonnenuntergang, um Vollmond auch von Mondaufgang und Monduntergang, Sternspuren aus klaren Nächten, frei konfigurierbare Motive (Zeitraffer eines Ausschnitts, Tagesbild, Kamerafahrt über das schönste Bild) und eine Datei-Schnittstelle für andere Apps, z. B. [tvsender-ha](https://github.com/DrDoing/tvsender-ha) für Fernsehkanäle. Änderungen stehen in [liview-ha/CHANGELOG.md](liview-ha/CHANGELOG.md).
 
 Neuere HA-Versionen nennen Add-ons „Apps“. Die Wege unten verwenden diese Bezeichnungen.
 
@@ -129,7 +129,7 @@ Andere Apps (z. B. `tvsender-ha`) lesen nur aus `/media/liview` und brauchen daf
 
 | Datei | Inhalt |
 |---|---|
-| `index.json` | `schema`, `erzeugt`, `format` (aktuelle Formatkennung), `videos[]` (neueste zuerst: `name`, `pfad`, `serie`, `tag`, `dauer_s`, `groesse`, `zeitpunkt`, `width`, `height`, `fps`, `codec`, `format`, `favorit` (true/false), `sterne` (0–5)), `latest_frame` (`pfad`, `zeitpunkt`, `serie`, `width`, `height`) |
+| `index.json` | `schema`, `erzeugt`, `format` (aktuelle Formatkennung), `videos[]` (neueste zuerst: `name`, `pfad`, `serie`, `tag`, `dauer_s`, `groesse`, `zeitpunkt`, `width`, `height`, `fps`, `codec`, `format`, `encoder` (`cpu`, `vaapi` oder `null` bei älteren Videos), `favorit` (true/false), `sterne` (0–5)), `latest_frame` (`pfad`, `zeitpunkt`, `serie`, `width`, `height`) |
 | `latest.jpg` | letztes Farbbild, volles Panorama 7680×2160 |
 | `videos/*.mp4` | 3840×2160, H.264 High L5.1, TV-Bereich, BT.709, GOP 2 s, höchstens 25 Mbit/s, kein Ton |
 

@@ -173,10 +173,10 @@ def check_vaapi() -> str | None:
     return None
 
 
-def _result(frames: int, crop: list, seconds: float, target: Path, fps: int) -> dict:
+def _result(frames: int, crop: list, seconds: float, target: Path, fps: int, encoder: str | None = None) -> dict:
     return {"frames": frames, "crop": crop, "seconds": round(seconds, 1),
             "bytes": target.stat().st_size, "width": OUTPUT_SIZE[0], "height": OUTPUT_SIZE[1], "fps": fps,
-            "codec": "h264", "format": format_id(fps)}
+            "codec": "h264", "format": format_id(fps), "encoder": encoder or _encoder}
 
 
 def _encode_sequence(paths: list[Path], target: Path, input_rate: str, filters: list[str], fps: int,
@@ -333,4 +333,4 @@ def pan(path: Path, target: Path, fps: int, start: tuple[int, int, int, int], en
             errors.seek(0)
             raise RuntimeError(f"ffmpeg: {errors.read().decode(errors='replace')[-500:]}")
     part.replace(target)
-    return _result(total, [list(start_box), list(end_box)], total / fps, target, fps)
+    return _result(total, [list(start_box), list(end_box)], total / fps, target, fps, encoder)

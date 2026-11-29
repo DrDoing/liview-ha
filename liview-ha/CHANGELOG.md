@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.1 – Kodierer je Video
+
+- `index.json` und `videos/<name>.json` nennen je Video den Kodierer: `encoder` ist `cpu` (libx264) oder `vaapi` (Grafikeinheit), bei älteren Videos `null`. Damit kann tvsender-ha beim Wechsel des Kodierers eine neue Runde beginnen.
+- Videoformat unverändert (v1)
+
 ## 0.15.0 – Videos auf der Grafikeinheit
 
 - Neue Option `encoder`: `cpu` (Standard, libx264 wie bisher) oder `vaapi`. Mit `vaapi` kodiert liview Zeitraffer, Tagesbild, Schwenk und Sternspuren auf der Grafikeinheit (`h264_vaapi`). Format unverändert: H.264 High 5.1, 4K, GOP 2 s, TV-Bereich, BT.709, höchstens 25 Mbit/s; die Grafikeinheit nutzt 20 Mbit/s als Ziel.
