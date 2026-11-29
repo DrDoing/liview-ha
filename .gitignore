@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+dev-options.json
+dev-media/
+vorschau-media/
+dev-ha-token.txt

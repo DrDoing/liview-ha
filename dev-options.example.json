@@ -1,0 +1,21 @@
+{
+  "camera_host": "<Kamera-IP>",
+  "camera_protocol": "http",
+  "camera_username": "liview",
+  "camera_password": "",
+  "camera_channel": 0,
+  "storage_path": "dev-media",
+  "capture_interval_seconds": 60,
+  "capture_from": "00:00",
+  "capture_until": "23:59",
+  "log_level": "info",
+  "motive": [
+    {"name": "tal-west", "typ": "zeitraffer", "x": 1200, "y": 880, "breite": 1920,
+     "von": "sonnenaufgang", "bis": "sonnenaufgang+180", "intervall": 10},
+    {"name": "gipfel", "typ": "tagesbild", "x": 3000, "y": 500, "breite": 1920,
+     "von": "mittag", "tage": 30},
+    {"name": "schwenk", "typ": "schwenk", "x": 0, "y": 0, "breite": 3840,
+     "ziel_x": 3840, "ziel_y": 0, "ziel_breite": 3840,
+     "von": "sonnenaufgang", "bis": "sonnenuntergang+30", "dauer": 15}
+  ]
+}

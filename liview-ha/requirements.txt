@@ -1,0 +1,8 @@
+httpx==0.27.2
+fastapi==0.115.6
+uvicorn==0.32.1
+apscheduler==3.10.4
+pillow==11.0.0
+numpy==2.1.3
+astral==3.2
+tzlocal==5.2
