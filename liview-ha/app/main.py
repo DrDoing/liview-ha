@@ -255,10 +255,10 @@ class Liview:
             self.last_capture = clock.monotonic()
         frame = self.store.add(data, series, taken_at)
         self.last_error = None
-        if self.publisher.is_color(frame):
-            self.publisher.update_latest(frame)
-            self.publisher.write_index()
-        elif self.opts.night_enabled and self.observer and not sun.is_daylight(self.observer, taken_at):
+        self.publisher.update_latest(frame)  # latest-any.jpg immer, latest.jpg nur bei Farbe
+        self.publisher.write_index()
+        if (not self.publisher.is_color(frame) and self.opts.night_enabled and self.observer
+                and not sun.is_daylight(self.observer, taken_at)):
             self.watch_sky(frame, taken_at)
         log.log(logging.DEBUG if quiet else logging.INFO,
                 "Bild %s (%dx%d, %.1f MB, Helligkeit %.0f, Saettigung %.0f)", frame.path,

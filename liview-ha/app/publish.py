@@ -41,6 +41,7 @@ class Publisher:
         self.current_format = current_format
         self.index_path = store.root / "index.json"
         self.latest_path = store.root / "latest.jpg"
+        self.latest_any_path = store.root / "latest-any.jpg"  # neuestes Bild, auch nachts (grau)
         self.lock = threading.Lock()
 
     def is_color(self, frame: Frame) -> bool:
@@ -76,6 +77,7 @@ class Publisher:
                          if not path.name.endswith(".part.mp4")),
                         key=lambda path: path.stat().st_mtime, reverse=True)
         latest = self.store.latest_color(self.min_saturation)
+        newest = self.store.latest()
         ratings = self.store.ratings("video", [path.name for path in videos])
         return {
             "schema": SCHEMA,
@@ -86,6 +88,10 @@ class Publisher:
                 "pfad": latest.path, "zeitpunkt": latest.taken_at, "serie": latest.series,
                 "width": latest.width, "height": latest.height,
             },
+            "latest_any_frame": None if newest is None else {
+                "pfad": newest.path, "zeitpunkt": newest.taken_at, "serie": newest.series,
+                "width": newest.width, "height": newest.height,
+            },
         }
 
     def write_index(self) -> None:
@@ -95,22 +101,28 @@ class Publisher:
             except OSError as exc:
                 log.error("index.json nicht geschrieben: %s", exc)
 
-    def update_latest(self, frame: Frame) -> None:
-        """latest.jpg auf dieses Bild setzen, wenn es ein Farbbild ist."""
-        if not self.is_color(frame):
-            return
+    def _link(self, frame: Frame, target: Path) -> None:
         with self.lock:
-            part = self.latest_path.with_name("latest.jpg.part")
+            part = target.with_name(target.name + ".part")
             part.unlink(missing_ok=True)
             try:
                 os.link(self.store.file(frame), part)  # harter Link: keine Kopie, gleiche Platte
             except OSError:
                 shutil.copyfile(self.store.file(frame), part)
-            os.replace(part, self.latest_path)
+            os.replace(part, target)
+
+    def update_latest(self, frame: Frame) -> None:
+        """latest-any.jpg immer auf dieses Bild setzen, latest.jpg nur bei einem Farbbild."""
+        self._link(frame, self.latest_any_path)
+        if self.is_color(frame):
+            self._link(frame, self.latest_path)
 
     def refresh(self) -> None:
         """Beim Start: latest.jpg und index.json aus dem Bestand nachziehen."""
         latest = self.store.latest_color(self.min_saturation)
         if latest and self.store.file(latest).is_file():
-            self.update_latest(latest)
+            self._link(latest, self.latest_path)
+        newest = self.store.latest()
+        if newest and self.store.file(newest).is_file():
+            self._link(newest, self.latest_any_path)
         self.write_index()

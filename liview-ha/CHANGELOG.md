@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.3 – latest-any.jpg: neuestes Bild auch nachts
+
+- Neue Datei `/media/liview/latest-any.jpg`: immer das zuletzt aufgenommene Bild, auch nachts in Infrarot/Grau, volles Panorama, atomar ersetzt wie `latest.jpg`. `latest.jpg` bleibt das letzte Farbbild.
+- `index.json` hat dazu `latest_any_frame` (`pfad`, `zeitpunkt`, `serie`, `width`, `height`) und wird nach jeder Aufnahme neu geschrieben.
+- Wunsch von tvsender-ha für das Kamerabild im Live-Kanal.
+- Videoformat unverändert (v1)
+
 ## 0.15.2 – Zielbitrate der Grafikeinheit einstellbar
 
 - Neue Option `vaapi_bitrate` (Mbit/s, Standard 12, höchstens 25): Zielbitrate, wenn die Grafikeinheit kodiert. Bisher fest 20 Mbit/s; die Encoder-Probe auf HAOS zeigte dabei gleiche Bildqualität wie libx264 bei knapp dreifacher Dateigröße (19,7 statt 6,8 Mbit/s für dieselbe Kamerafahrt).
